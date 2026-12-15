@@ -2,10 +2,11 @@ import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { searchProductsByName } from "./search.js";
+import { filterProducts } from "./search.js";
+import { addItem, removeItem, setQuantity } from "./cart.js";
 
 const appSource = await readFile(new URL("./app.js", import.meta.url), "utf8");
-const script = appSource.replace(/^import \{ searchProductsByName \} from "\.\/search\.js";\r?\n/, "");
+const script = appSource.replace(/^import .* from "\.\/(?:search|cart)\.js";\r?\n/gm, "");
 assert.notEqual(script, appSource, "app.js must import the search rules");
 
 class Element {
@@ -43,6 +44,8 @@ async function render(fetch) {
   const message = new Element("p");
   const search = new Element("input");
   const reset = new Element("button");
+  const cart = new Element("ul");
+  const summary = new Element("p");
   const errors = [];
   const document = {
     querySelector(selector) {
@@ -51,6 +54,8 @@ async function render(fetch) {
         "#message": message,
         "#search": search,
         "#reset": reset,
+        "#cart": cart,
+        "#summary": summary,
       }[selector];
     },
     createElement(tagName) {
@@ -61,9 +66,12 @@ async function render(fetch) {
     document,
     fetch,
     console: { error: (...args) => errors.push(args) },
-    searchProductsByName,
+    filterProducts,
+    addItem,
+    removeItem,
+    setQuantity,
   });
-  return { list, message, search, reset, errors };
+  return { list, message, search, reset, cart, summary, errors };
 }
 
 function response(data) {
@@ -77,9 +85,9 @@ test("검색은 상품명 부분 일치이며 대소문자와 앞뒤 공백을 �
     { name: "노트" },
   ];
 
-  assert.deepEqual(searchProductsByName(products, "  ECO "), [products[1]]);
-  assert.equal(searchProductsByName(products, "").length, products.length);
-  assert.deepEqual(searchProductsByName(products, "없는 상품"), []);
+  assert.deepEqual(filterProducts(products, "  ECO "), [products[1]]);
+  assert.equal(filterProducts(products, "").length, products.length);
+  assert.deepEqual(filterProducts(products, "없는 상품"), []);
 });
 
 test("검색 입력으로 목록을 좁히고 초기화 버튼으로 전체를 복원한다", async () => {
@@ -97,7 +105,7 @@ test("검색 입력으로 목록을 좁히고 초기화 버튼으로 전체를 �
   search.value = "없는 상품";
   search.listeners.input();
   assert.equal(list.children.length, 0);
-  assert.equal(message.textContent, "검색 결과가 없습니다.");
+  assert.equal(message.textContent, "검색 결과가 없습니다. 검색 초기화를 눌러 전체 상품을 보세요.");
 
   reset.listeners.click();
   assert.equal(search.value, "");
@@ -152,4 +160,41 @@ test("네트워크와 JSON 읽기 오류를 안내하고 기록한다", async ()
     assert.equal(message.textContent, "상품 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
     assert.equal(errors.length, 1);
   }
+});
+
+test("상품을 담고 수량을 바꾸고 삭제한다", async () => {
+  const { list, cart, summary } = await render(response([
+    { id: "P01", name: "머그컵", price: 12000 },
+  ]));
+
+  list.children[0].children[1].children[3].listeners.click();
+  assert.equal(cart.children.length, 1);
+  assert.equal(cart.children[0].children[0].textContent, "머그컵 · 12,000원");
+  assert.equal(cart.children[0].children[1].textContent, "머그컵 수량");
+  assert.equal(cart.children[0].children[2].value, 1);
+  assert.equal(summary.textContent, "");
+
+  const quantityInput = cart.children[0].children[2];
+  quantityInput.value = "3";
+  quantityInput.listeners.change();
+  assert.equal(cart.children[0].children[2].value, 3);
+
+  cart.children[0].children[3].listeners.click();
+  assert.equal(cart.children.length, 0);
+  assert.equal(summary.textContent, "장바구니가 비어 있습니다.");
+});
+
+test("잘못된 수량은 안내하고 장바구니 상태를 유지한다", async () => {
+  const { list, message, cart } = await render(response([
+    { id: "P01", name: "머그컵", price: 12000 },
+  ]));
+
+  list.children[0].children[1].children[3].listeners.click();
+  const quantityInput = cart.children[0].children[2];
+  quantityInput.value = "-1";
+  quantityInput.listeners.change();
+
+  assert.equal(message.textContent, "허용되지 않는 수량: -1 (1~99 사이의 정수만 입력할 수 있습니다)");
+  assert.equal(cart.children.length, 1);
+  assert.equal(cart.children[0].children[2].value, 1);
 });
