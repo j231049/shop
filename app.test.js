@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { filterProducts } from "./search.js";
-import { addItem, removeItem, setQuantity } from "./cart.js";
+import { addItem, removeItem, setQuantity, summarize } from "./cart.js";
 
 const appSource = await readFile(new URL("./app.js", import.meta.url), "utf8");
 const script = appSource.replace(/^import .* from "\.\/(?:search|cart)\.js";\r?\n/gm, "");
@@ -68,6 +68,7 @@ async function render(fetch) {
     console: { error: (...args) => errors.push(args) },
     filterProducts,
     addItem,
+    summarize,
     removeItem,
     setQuantity,
   });
@@ -172,12 +173,13 @@ test("상품을 담고 수량을 바꾸고 삭제한다", async () => {
   assert.equal(cart.children[0].children[0].textContent, "머그컵 · 12,000원");
   assert.equal(cart.children[0].children[1].textContent, "머그컵 수량");
   assert.equal(cart.children[0].children[2].value, 1);
-  assert.equal(summary.textContent, "");
+  assert.equal(summary.textContent, "소계 12,000원 · 배송비 3,000원 · 합계 15,000원");
 
   const quantityInput = cart.children[0].children[2];
   quantityInput.value = "3";
   quantityInput.listeners.change();
   assert.equal(cart.children[0].children[2].value, 3);
+  assert.equal(summary.textContent, "소계 36,000원 · 배송비 0원 · 합계 36,000원");
 
   cart.children[0].children[3].listeners.click();
   assert.equal(cart.children.length, 0);
