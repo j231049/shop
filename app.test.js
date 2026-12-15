@@ -2,14 +2,19 @@ import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { searchProductsByName } from "./search.js";
 
-const script = await readFile(new URL("./app.js", import.meta.url), "utf8");
+const appSource = await readFile(new URL("./app.js", import.meta.url), "utf8");
+const script = appSource.replace(/^import \{ searchProductsByName \} from "\.\/search\.js";\r?\n/, "");
+assert.notEqual(script, appSource, "app.js must import the search rules");
 
 class Element {
   constructor(tagName) {
     this.tagName = tagName;
     this.children = [];
     this.textContent = "";
+    this.value = "";
+    this.listeners = {};
   }
 
   append(...children) {
@@ -24,6 +29,10 @@ class Element {
     this[name] = value;
   }
 
+  addEventListener(type, listener) {
+    this.listeners[type] = listener;
+  }
+
   set innerHTML(value) {
     throw new Error("innerHTML must not be used");
   }
@@ -32,10 +41,17 @@ class Element {
 async function render(fetch) {
   const list = new Element("ul");
   const message = new Element("p");
+  const search = new Element("input");
+  const reset = new Element("button");
   const errors = [];
   const document = {
     querySelector(selector) {
-      return { "#products": list, "#message": message }[selector];
+      return {
+        "#products": list,
+        "#message": message,
+        "#search": search,
+        "#reset": reset,
+      }[selector];
     },
     createElement(tagName) {
       return new Element(tagName);
@@ -45,13 +61,49 @@ async function render(fetch) {
     document,
     fetch,
     console: { error: (...args) => errors.push(args) },
+    searchProductsByName,
   });
-  return { list, message, errors };
+  return { list, message, search, reset, errors };
 }
 
 function response(data) {
   return async () => ({ ok: true, json: async () => data });
 }
+
+test("검색은 상품명 부분 일치이며 대소문자와 앞뒤 공백을 무시한다", () => {
+  const products = [
+    { name: "머그컵" },
+    { name: "Eco Bag" },
+    { name: "노트" },
+  ];
+
+  assert.deepEqual(searchProductsByName(products, "  ECO "), [products[1]]);
+  assert.equal(searchProductsByName(products, "").length, products.length);
+  assert.deepEqual(searchProductsByName(products, "없는 상품"), []);
+});
+
+test("검색 입력으로 목록을 좁히고 초기화 버튼으로 전체를 복원한다", async () => {
+  const { list, message, search, reset } = await render(response([
+    { id: "P01", name: "머그컵", price: 12000 },
+    { id: "P02", name: "에코백", price: 18000 },
+  ]));
+
+  search.value = " 에코 ";
+  search.listeners.input();
+  assert.equal(list.children.length, 1);
+  assert.equal(list.children[0].children[1].children[1].textContent, "에코백");
+  assert.equal(message.textContent, "");
+
+  search.value = "없는 상품";
+  search.listeners.input();
+  assert.equal(list.children.length, 0);
+  assert.equal(message.textContent, "검색 결과가 없습니다.");
+
+  reset.listeners.click();
+  assert.equal(search.value, "");
+  assert.equal(list.children.length, 2);
+  assert.equal(message.textContent, "");
+});
 
 test("HTTP 오류에 상태 번호를 표시한다", async () => {
   const { list, message } = await render(async () => ({ ok: false, status: 404 }));
