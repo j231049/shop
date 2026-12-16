@@ -56,6 +56,7 @@
       <input id="search" type="search" autocomplete="off">
       <button id="reset" type="button">검색 초기화</button>
       <p id="message" role="status" class="status">상품을 불러오는 중입니다.</p>
+      <p id="count"></p>
       <ul id="products" class="products"></ul>
       <h2 id="cart-title">장바구니</h2>
       <ul id="cart"></ul>
@@ -79,5 +80,80 @@
       <p>© 바람상점. ALL RIGHTS RESERVED.</p>
     </div>
   </footer>
+  <script type="application/json" id="offline-products">
+    [
+      { "id": "P01", "name": "머그컵", "price": 12000, "image": "images/mug_photo.png", "alt": "파란색 머그컵" },
+      { "id": "P02", "name": "에코백", "price": 18000, "image": "images/pouch_photo.png", "alt": "노란색 지퍼 파우치" },
+      { "id": "P03", "name": "노트", "price": 5000, "image": "images/desk_scene.png", "alt": "남색 노트" }
+    ]
+  </script>
+  <script>
+    if (window.location.protocol === "file:") {
+      const products = JSON.parse(document.querySelector("#offline-products").textContent);
+      const productList = document.querySelector("#products");
+      const message = document.querySelector("#message");
+      const count = document.querySelector("#count");
+      const searchInput = document.querySelector("#search");
+      const resetButton = document.querySelector("#reset");
+      const priceFormatter = new Intl.NumberFormat("ko-KR");
+
+      function renderOfflineProducts() {
+        const query = searchInput.value.trim().toLocaleLowerCase();
+        const matchingProducts = products.filter((product) =>
+          product.name.toLocaleLowerCase().includes(query)
+        );
+        const cards = matchingProducts.map((product) => {
+          const card = document.createElement("li");
+          card.className = "product-card";
+
+          const image = document.createElement("div");
+          image.className = "product-image";
+          const number = document.createElement("span");
+          number.className = "product-number";
+          number.textContent = product.id;
+          const photo = document.createElement("img");
+          photo.className = "product-photo";
+          photo.src = product.image;
+          photo.alt = product.alt;
+          image.append(number, photo);
+
+          const detail = document.createElement("div");
+          detail.className = "product-detail";
+          const category = document.createElement("p");
+          category.className = "product-category";
+          category.textContent = "BARAM EVERYDAY";
+          const name = document.createElement("h3");
+          name.textContent = product.name;
+          const price = document.createElement("p");
+          price.className = "product-price";
+          price.textContent = `${priceFormatter.format(product.price)}원`;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "product-button";
+          button.textContent = `${product.name} 담기`;
+          button.disabled = true;
+          button.title = "장바구니는 http://localhost:8080 에서 이용할 수 있습니다.";
+          detail.append(category, name, price, button);
+          card.append(image, detail);
+          return card;
+        });
+
+        productList.replaceChildren(...cards);
+        count.textContent = `상품 ${matchingProducts.length}개`;
+        message.textContent = matchingProducts.length === 0
+          ? query
+            ? "검색 결과가 없습니다. 검색 초기화를 눌러 전체 상품을 보세요."
+            : "등록된 상품이 없습니다."
+          : "";
+      }
+
+      searchInput.addEventListener("input", renderOfflineProducts);
+      resetButton.addEventListener("click", () => {
+        searchInput.value = "";
+        renderOfflineProducts();
+      });
+      renderOfflineProducts();
+    }
+  </script>
 </body>
 </html>
