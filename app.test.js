@@ -4,9 +4,10 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { filterProducts } from "./search.js";
 import { addItem, removeItem, setQuantity, summarize } from "./cart.js";
+import { loadCart, saveCart } from "./storage.js";
 
 const appSource = await readFile(new URL("./app.js", import.meta.url), "utf8");
-const script = appSource.replace(/^import .* from "\.\/(?:search|cart)\.js";\r?\n/gm, "");
+const script = appSource.replace(/^import .* from "\.\/(?:search|cart|storage)\.js";\r?\n/gm, "");
 assert.notEqual(script, appSource, "app.js must import the search rules");
 
 class Element {
@@ -39,7 +40,7 @@ class Element {
   }
 }
 
-async function render(fetch) {
+async function render(fetch, storage = new Map()) {
   const list = new Element("ul");
   const message = new Element("p");
   const search = new Element("input");
@@ -47,6 +48,14 @@ async function render(fetch) {
   const cart = new Element("ul");
   const summary = new Element("p");
   const errors = [];
+  const localStorage = {
+    getItem(key) {
+      return storage.get(key) ?? null;
+    },
+    setItem(key, value) {
+      storage.set(key, value);
+    },
+  };
   const document = {
     querySelector(selector) {
       return {
@@ -71,8 +80,11 @@ async function render(fetch) {
     summarize,
     removeItem,
     setQuantity,
+    loadCart,
+    saveCart,
+    localStorage,
   });
-  return { list, message, search, reset, cart, summary, errors };
+  return { list, message, search, reset, cart, summary, errors, storage };
 }
 
 function response(data) {
@@ -199,4 +211,38 @@ test("잘못된 수량은 안내하고 장바구니 상태를 유지한다", asy
   assert.equal(message.textContent, "허용되지 않는 수량: -1 (1~99 사이의 정수만 입력할 수 있습니다)");
   assert.equal(cart.children.length, 1);
   assert.equal(cart.children[0].children[2].value, 1);
+});
+
+test("상품을 불러온 뒤 저장된 장바구니를 복원하고 경고를 표시한다", async () => {
+  const storage = new Map([[
+    "baram-cart",
+    JSON.stringify([
+      { productId: "P01", quantity: 2 },
+      { productId: "missing", quantity: 1 },
+    ]),
+  ]]);
+  const { cart, message } = await render(response([
+    { id: "P01", name: "머그컵", price: 12000 },
+  ]), storage);
+
+  assert.equal(cart.children.length, 1);
+  assert.equal(cart.children[0].children[2].value, 2);
+  assert.equal(message.textContent, "일부 항목이 올바르지 않아 제외했습니다.");
+});
+
+test("장바구니 변경이 성공하면 저장하고 실패하면 저장하지 않는다", async () => {
+  const { list, message, cart, storage } = await render(response([
+    { id: "P01", name: "머그컵", price: 12000 },
+  ]));
+
+  list.children[0].children[1].children[3].listeners.click();
+  const savedCart = storage.get("baram-cart");
+  assert.equal(savedCart, JSON.stringify([{ productId: "P01", quantity: 1 }]));
+
+  const quantityInput = cart.children[0].children[2];
+  quantityInput.value = "-1";
+  quantityInput.listeners.change();
+
+  assert.equal(storage.get("baram-cart"), savedCart);
+  assert.equal(message.textContent, "허용되지 않는 수량: -1 (1~99 사이의 정수만 입력할 수 있습니다)");
 });

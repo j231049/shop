@@ -1,5 +1,6 @@
 import { filterProducts } from "./search.js";
 import { addItem, removeItem, setQuantity, summarize } from "./cart.js";
+import { loadCart, saveCart } from "./storage.js";
 
 const productList = document.querySelector("#products");
 const message = document.querySelector("#message");
@@ -25,6 +26,7 @@ function update(change) {
     return;
   }
 
+  saveCart(localStorage, state.cart);
   message.textContent = "";
   renderCart();
 }
@@ -155,7 +157,13 @@ async function loadProducts() {
     products = productData.filter(
       (product) => product != null && Number.isInteger(product.price) && product.price >= 0
     );
+    const restored = loadCart(localStorage, products);
+    state.cart = restored.cart;
     renderProducts();
+    renderCart();
+    if (restored.warning) {
+      message.textContent = restored.warning;
+    }
   } catch (error) {
     console.error("상품을 불러오는 중 오류가 발생했습니다.", error);
     message.textContent = "상품 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
