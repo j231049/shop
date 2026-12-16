@@ -4,6 +4,7 @@ import { loadCart, saveCart } from "./storage.js";
 
 const productList = document.querySelector("#products");
 const message = document.querySelector("#message");
+const count = document.querySelector("#count");
 const searchInput = document.querySelector("#search");
 const resetButton = document.querySelector("#reset");
 const cartList = document.querySelector("#cart");
@@ -77,6 +78,10 @@ function renderCart() {
 
 function renderProducts() {
   const matchingProducts = filterProducts(products, searchInput.value);
+  if (count) {
+    count.textContent = `상품 ${matchingProducts.length}개`;
+  }
+
   if (matchingProducts.length === 0) {
     productList.replaceChildren();
     message.textContent = searchInput.value.trim()
