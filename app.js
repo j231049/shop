@@ -1,5 +1,5 @@
 import { filterProducts } from "./search.js";
-import { addItem, removeItem, summarize } from "./cart.js";
+import { addItem, removeItem, setQuantity, summarize } from "./cart.js";
 import { loadCart, saveCart } from "./storage.js";
 
 const productList = document.querySelector("#products");
@@ -57,10 +57,7 @@ function renderCart() {
     input.max = "99";
     input.value = item.quantity;
     input.addEventListener("change", () => {
-      update(() => {
-        item.quantity = parseInt(input.value, 10);
-        return state.cart;
-      });
+      update(() => setQuantity(state.cart, item.productId, Number(input.value)));
     });
 
     const removeButton = document.createElement("button");
